@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>STL Diamond + Glow (Three.js)</title>
+    <meta name="theme-color" content="#05070c" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/icon.svg" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      #info {
+        position: fixed; left: 12px; top: 12px; color: #bbb; font: 12px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Arial;
+        background: rgba(0,0,0,.35); padding: 10px 12px; border-radius: 10px;
+        max-width: 420px;
+      }
+      code { color: #ddd; }
+      a { color: #9ad; }
+    </style>
+  </head>
+  <body>
+    <div id="info">
+      <div><b>STL Diamond + Glow</b></div>
+      <div>Put <code>diamond.stl</code> and <code>studio.hdr</code> next to this HTML.</div>
+      <div>Run a local server (not file://). Example:</div>
+      <div><code>python -m http.server 8080</code> → open <code>http://localhost:8080</code></div>
+    </div>
+
+    <!-- Import map to load Three.js + examples from a CDN -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+          "three/examples/jsm/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
+
+    <script type="module">
+      import * as THREE from "three";
+      import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+      import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+      import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
+
+      import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+      import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+      import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+
+      // ---------- Scene / Camera / Renderer ----------
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x000000);
+
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 200);
+      camera.position.set(0, 0.6, 2.2);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.2;
+      document.body.appendChild(renderer.domElement);
+
+      // ---------- Controls ----------
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.minDistance = 0.4;
+      controls.maxDistance = 8;
+
+      // ---------- Lights (subtle; env map does the heavy lifting) ----------
+      const key = new THREE.DirectionalLight(0xffffff, 0.6);
+      key.position.set(2, 3, 2);
+      scene.add(key);
+
+      const fill = new THREE.PointLight(0xffffff, 0.8);
+      fill.position.set(-2, 1, -1.5);
+      scene.add(fill);
+
+      // ---------- Postprocessing (Bloom) ----------
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        1.15, // strength
+        0.45, // radius
+        0.82  // threshold (lower = more glow)
+      );
+      composer.addPass(bloomPass);
+
+      // ---------- Environment (HDR) ----------
+      // Put "studio.hdr" next to this HTML.
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      new RGBELoader()
+        .setPath("./")
+        .load("studio.hdr", (hdr) => {
+          const envMap = pmrem.fromEquirectangular(hdr).texture;
+          scene.environment = envMap;
+
+          hdr.dispose();
+          pmrem.dispose();
+        }, undefined, (err) => {
+          console.warn("HDR load failed. Put studio.hdr next to the HTML.", err);
+        });
+
+      // ---------- Materials ----------
+      // "Diamond-ish" look: transmission + high ior + low roughness.
+      const diamondMaterial = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color("#bfe7ff"), // change tint here
+        metalness: 0.0,
+        roughness: 0.03,
+        transmission: 1.0,
+        thickness: 1.0,     // tune for your model scale (0.2..5)
+        ior: 2.42,           // diamond IOR
+        specularIntensity: 1.0,
+        specularColor: new THREE.Color("#ffffff"),
+        envMapIntensity: 2.2,
+        transparent: true,
+        opacity: 1.0
+      });
+
+      // Optional: a faint additive “aura shell” that blooms nicely.
+      const glowMaterial = new THREE.MeshBasicMaterial({
+        color: new THREE.Color("#8ad6ff"), // aura color
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      // ---------- Load STL ----------
+      let diamondMesh = null;
+      let glowMesh = null;
+
+      const stlLoader = new STLLoader();
+      stlLoader.load("./polished.stl", (geometry) => {
+        // Basic cleanup for STL
+        geometry.computeVertexNormals();
+        geometry.center();
+
+        // Scale to a comfortable size (STLs often come in mm).
+        // If it looks too huge or tiny, change this.
+        const scale = 0.01;
+        geometry.scale(scale, scale, scale);
+
+        diamondMesh = new THREE.Mesh(geometry, diamondMaterial);
+        scene.add(diamondMesh);
+
+        glowMesh = new THREE.Mesh(geometry.clone(), glowMaterial);
+        glowMesh.scale.setScalar(1.03);
+        scene.add(glowMesh);
+
+        // Frame the model
+        const box = new THREE.Box3().setFromObject(diamondMesh);
+        const size = box.getSize(new THREE.Vector3()).length();
+        const center = box.getCenter(new THREE.Vector3());
+        controls.target.copy(center);
+        camera.position.set(center.x, center.y + size * 0.15, center.z + size * 0.9);
+        camera.near = Math.max(0.01, size / 100);
+        camera.far = Math.max(50, size * 10);
+        camera.updateProjectionMatrix();
+      }, undefined, (err) => {
+        console.error("STL load failed. Put diamond.stl next to the HTML.", err);
+      });
+
+      // ---------- Animation ----------
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+
+        const t = clock.getElapsedTime();
+        if (diamondMesh) {
+          diamondMesh.rotation.y = t * 0.35;
+          diamondMesh.rotation.x = Math.sin(t * 0.25) * 0.08;
+        }
+        if (glowMesh) {
+          glowMesh.rotation.copy(diamondMesh.rotation);
+        }
+
+        controls.update();
+        composer.render();
+      }
+
+      animate();
+
+      // ---------- Resize ----------
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        composer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ---------- Handy tweaks you can change quickly ----------
+      // 1) Make glow stronger: bloomPass.strength = 1.6
+      // 2) More halo: bloomPass.threshold = 0.7
+      // 3) Brighter overall: renderer.toneMappingExposure = 1.4
+      // 4) More refraction feel: diamondMaterial.thickness = 2.0
+      // 5) Stronger reflections: diamondMaterial.envMapIntensity = 3.0
+    </script>
+
+    <script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js");
+        });
+      }
+    </script>
+  </body>
+</html>
+

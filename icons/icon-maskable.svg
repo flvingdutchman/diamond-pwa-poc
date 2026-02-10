@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Diamond">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#bfe7ff"/>
+      <stop offset="60%" stop-color="#6bb6ff"/>
+      <stop offset="100%" stop-color="#1b3a6b"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="#05070c"/>
+  <g transform="translate(36 68)">
+    <polygon points="220,0 440,160 220,320 0,160" fill="url(#g)" opacity="0.95"/>
+    <polygon points="220,0 320,160 220,320 120,160" fill="#ffffff" opacity="0.25"/>
+    <polyline points="0,160 220,320 440,160" fill="none" stroke="#c7e8ff" stroke-width="14" opacity="0.55"/>
+  </g>
+</svg>
